@@ -23,13 +23,13 @@ export function createServer(db) {
   return http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
     try {
-      if (req.method === 'GET' && pathname === '/feed') return send(res, 200, { profiles: svc.feed() });
-      if (req.method === 'GET' && pathname === '/matches') return send(res, 200, { matches: svc.matches() });
+      if (req.method === 'GET' && pathname === '/feed') return send(res, 200, { profiles: await svc.feed() });
+      if (req.method === 'GET' && pathname === '/matches') return send(res, 200, { matches: await svc.matches() });
       if (req.method === 'POST' && pathname === '/swipe') {
         const { targetId, direction } = await readJson(req);
-        return send(res, 200, svc.swipe(targetId, direction));
+        return send(res, 200, await svc.swipe(targetId, direction));
       }
-      if (req.method === 'POST' && pathname === '/reset') { seed(db); return send(res, 200, { ok: true }); } // demo helper
+      if (req.method === 'POST' && pathname === '/reset') { await seed(db); return send(res, 200, { ok: true }); } // demo helper
       if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
 
       // static files (SPA)
@@ -47,5 +47,7 @@ export function createServer(db) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = process.env.PORT || 3000;
-  createServer(openDb(process.env.DB_FILE || 'data/coy.db')).listen(port, () => console.log(`Coy Discover → http://localhost:${port}`));
+  // TURSO_DATABASE_URL (hosted, survives restarts) wins; otherwise a local SQLite file.
+  const db = await openDb(process.env.TURSO_DATABASE_URL || process.env.DB_FILE || 'data/coy.db', process.env.TURSO_AUTH_TOKEN);
+  createServer(db).listen(port, () => console.log(`Coy Discover → http://localhost:${port}`));
 }

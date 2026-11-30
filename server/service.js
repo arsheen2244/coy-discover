@@ -17,63 +17,52 @@ function hash(n, salt) {
   return x;
 }
 
-export function createService(db, userId = ME_ID) {
-  const selUnswiped = db.prepare(`
-    SELECT p.* FROM profiles p
-    WHERE p.id <> ?
-      AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.user_id = ? AND s.target_id = p.id)
-  `);
-  const selProfile = db.prepare('SELECT * FROM profiles WHERE id = ?');
-  const selSwipe = db.prepare('SELECT direction FROM swipes WHERE user_id = ? AND target_id = ?');
-  const insSwipe = db.prepare('INSERT INTO swipes (user_id,target_id,direction,created_at) VALUES (?,?,?,?)');
-  const selTheyLikedMe = db.prepare("SELECT 1 FROM swipes WHERE user_id = ? AND target_id = ? AND direction = 'like'");
-  const selMatches = db.prepare(`
-    SELECT p.*, MAX(a.created_at, b.created_at) AS matched_at
-    FROM swipes a
-    JOIN swipes b ON b.user_id = a.target_id AND b.target_id = a.user_id AND b.direction = 'like'
-    JOIN profiles p ON p.id = a.target_id
-    WHERE a.user_id = ? AND a.direction = 'like'
-    ORDER BY matched_at DESC
-  `);
+const SEL_UNSWIPED = `
+  SELECT p.* FROM profiles p
+  WHERE p.id <> ?
+    AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.user_id = ? AND s.target_id = p.id)`;
+const SEL_MATCHES = `
+  SELECT p.*, MAX(a.created_at, b.created_at) AS matched_at
+  FROM swipes a
+  JOIN swipes b ON b.user_id = a.target_id AND b.target_id = a.user_id AND b.direction = 'like'
+  JOIN profiles p ON p.id = a.target_id
+  WHERE a.user_id = ? AND a.direction = 'like'
+  ORDER BY matched_at DESC`;
 
+export function createService(db, userId = ME_ID) {
   return {
     /** Profiles not yet swiped on. Response shape is identical for every profile:
      *  nothing here (field, order, count) reveals who already liked the user. */
-    feed() {
-      return selUnswiped.all(userId, userId)
+    async feed() {
+      const { rows } = await db.execute({ sql: SEL_UNSWIPED, args: [userId, userId] });
+      return [...rows]
         .sort((a, b) => hash(a.id, userId) - hash(b.id, userId))
         .map(toProfile);
     },
 
-    /** Records a like/pass. Returns { match, profile? }. Idempotent per target. */
-    swipe(targetId, direction) {
+    /** Records a like/pass. Returns { match, duplicate, profile? }. Idempotent per target. */
+    async swipe(targetId, direction) {
       if (!Number.isInteger(targetId)) throw new HttpError(400, 'targetId must be an integer');
       if (direction !== 'like' && direction !== 'pass') throw new HttpError(400, "direction must be 'like' or 'pass'");
       if (targetId === userId) throw new HttpError(400, 'You cannot swipe on yourself');
-      const target = selProfile.get(targetId);
+      const { rows: [target] } = await db.execute({ sql: 'SELECT * FROM profiles WHERE id = ?', args: [targetId] });
       if (!target) throw new HttpError(404, 'Profile not found');
 
-      db.exec('BEGIN IMMEDIATE'); // atomic: record swipe + check reciprocal like
-      try {
-        const existing = selSwipe.get(userId, targetId);
-        let duplicate = false;
-        if (existing) {
-          duplicate = true; // first swipe wins; never flips or double-counts
-        } else {
-          insSwipe.run(userId, targetId, direction, Date.now());
-        }
-        const effective = existing ? existing.direction : direction;
-        const match = effective === 'like' && !!selTheyLikedMe.get(targetId, userId);
-        db.exec('COMMIT');
-        return { match, duplicate, ...(match ? { profile: toProfile(target) } : {}) };
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      }
+      // One write batch = one transaction: record the swipe and check for a reciprocal like atomically.
+      // INSERT OR IGNORE makes the first swipe win; a retry or double-tap never flips or double-counts.
+      const [ins, mine, theirs] = await db.batch([
+        { sql: 'INSERT OR IGNORE INTO swipes (user_id,target_id,direction,created_at) VALUES (?,?,?,?)', args: [userId, targetId, direction, Date.now()] },
+        { sql: 'SELECT direction FROM swipes WHERE user_id = ? AND target_id = ?', args: [userId, targetId] },
+        { sql: "SELECT 1 FROM swipes WHERE user_id = ? AND target_id = ? AND direction = 'like'", args: [targetId, userId] },
+      ], 'write');
+      const duplicate = ins.rowsAffected === 0;
+      const match = mine.rows[0].direction === 'like' && theirs.rows.length > 0;
+      return { match, duplicate, ...(match ? { profile: toProfile(target) } : {}) };
     },
 
-    matches() {
-      return selMatches.all(userId).map((r) => ({ ...toProfile(r), matchedAt: r.matched_at }));
+    async matches() {
+      const { rows } = await db.execute({ sql: SEL_MATCHES, args: [userId] });
+      return rows.map((r) => ({ ...toProfile(r), matchedAt: r.matched_at }));
     },
   };
 }
