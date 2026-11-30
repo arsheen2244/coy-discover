@@ -20,8 +20,8 @@ function hash(n, salt) {
 export function createService(db, userId = ME_ID) {
   const selUnswiped = db.prepare(`
     SELECT p.* FROM profiles p
-    WHERE p.id <> ?1
-      AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.user_id = ?1 AND s.target_id = p.id)
+    WHERE p.id <> ?
+      AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.user_id = ? AND s.target_id = p.id)
   `);
   const selProfile = db.prepare('SELECT * FROM profiles WHERE id = ?');
   const selSwipe = db.prepare('SELECT direction FROM swipes WHERE user_id = ? AND target_id = ?');
@@ -40,7 +40,7 @@ export function createService(db, userId = ME_ID) {
     /** Profiles not yet swiped on. Response shape is identical for every profile:
      *  nothing here (field, order, count) reveals who already liked the user. */
     feed() {
-      return selUnswiped.all(userId)
+      return selUnswiped.all(userId, userId)
         .sort((a, b) => hash(a.id, userId) - hash(b.id, userId))
         .map(toProfile);
     },
