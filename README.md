@@ -1,6 +1,6 @@
 # Coy · Discover tab
 
-**Live demo:** _coming soon (Render link will go here)_
+**Live demo:** https://coy-discover-kaas.onrender.com (free Render instance: the first load after ~15 idle minutes takes up to a minute)
 
 A swipe-based **Discover** tab for Coy, built as a standalone prototype. A bottom tab bar has a blank **Home** placeholder and the working **Discover** tab (swipe + matches).
 
