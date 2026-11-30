@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: coy-discover
+    runtime: node
+    plan: starter            # persistent disks need a paid instance type
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node server/index.js
+    healthCheckPath: /feed
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: DB_FILE
+        value: /var/data/coy.db   # lives on the disk below, so it survives restarts and redeploys
+    disk:
+      name: coy-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -1,5 +1,7 @@
 # Coy · Discover tab
 
+**Live demo:** _coming soon (Render link will go here)_
+
 A swipe-based **Discover** tab for Coy, built as a standalone prototype. A bottom tab bar has a blank **Home** placeholder and the working **Discover** tab (swipe + matches).
 
 **Stack:** React 19 (bundled with esbuild) · Node.js HTTP server · SQLite (Node's built-in `node:sqlite`, so no native modules). Mobile-first.
@@ -15,6 +17,10 @@ npm test           # backend tests (node:test)
 ```
 
 Data lives in `data/coy.db` (auto-created and seeded on first run). Use the "Reset demo data" link on the empty state to re-seed.
+
+## Deploy (Render)
+
+`render.yaml` describes the service. In Render, choose **New → Blueprint** and pick this repo. It creates a Node web service on the Starter plan with a 1 GB persistent disk mounted at `/var/data`, and sets `DB_FILE=/var/data/coy.db` so swipes and matches survive restarts and redeploys. Persistent disks need a paid instance type. On the free plan the SQLite file is wiped on every restart.
 
 ## Demo script
 
